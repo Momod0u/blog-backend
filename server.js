@@ -4,6 +4,7 @@ import pool from './db.js'
 import authRoutes from './routes/auth.js'   
 import articlesRoutes from './routes/articles.js'   
 import amisRoutes from './routes/amis.js'   // avec les imports
+import commentairesRoutes from './routes/commentaires.js';
 
 const app = express()
 const PORT = process.env.PORT || 5000
@@ -16,6 +17,7 @@ app.use(express.json())
 app.use('/api/auth', authRoutes)   
 app.use('/api/articles', articlesRoutes)    
 app.use('/api/amis', amisRoutes)        // sous la ligne /api/auth         // après app.use(express.json())
+app.use('/api/commentaires', commentairesRoutes);
 
 app.get('/api/test', (req, res) => {
     res.json({ message: 'Le serveur du blog fonctionne' })
@@ -30,3 +32,4 @@ app.get('/api/db', async (req, res) => {
 app.listen(PORT, () => {
     console.log(`Serveur lancé sur http://localhost:${PORT}`)
 })
+

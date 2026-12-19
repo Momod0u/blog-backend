@@ -1,49 +1,80 @@
-﻿import { Router } from 'express'
-import pool from '../db.js'
-import auth from '../middleware/auth.js'
+﻿import { Router } from 'express';
+import pool from '../db.js';
+import auth from '../middleware/auth.js';
 
-const router = Router()
-router.use(auth)
+const router = Router();
+router.use(auth);
 
-// /api/amis/recherche?username=test2
+// recherche par nom d'utilisateur, je m'exclus et je signale ceux qui sont déjà mes amis
 router.get('/recherche', async (req, res) => {
-  const resultat = await pool.query(
-    'SELECT id, nom_complet, username FROM users WHERE username = $1 AND id <> $2',
-    [req.query.username, req.userId]
-  )
-
-  if (resultat.rows.length === 0) {
-    return res.status(404).json({ message: 'Aucun utilisateur trouvé' })
+  try {
+    const q = (req.query.username || '').trim();
+    if (!q) return res.json([]);
+    const r = await pool.query(
+      `SELECT u.id, u.nom_complet, u.username,
+              EXISTS (SELECT 1 FROM amis WHERE user_id = $1 AND ami_id = u.id) AS deja_ami
+       FROM users u
+       WHERE u.username ILIKE $2 AND u.id <> $1
+       ORDER BY u.username
+       LIMIT 10`,
+      [req.userId, `%${q}%`]
+    );
+    res.json(r.rows);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ message: 'Erreur serveur' });
   }
+});
 
-  res.json(resultat.rows[0])
-})
-
-router.post('/:id', async (req, res) => {
-  // le SELECT n'insère rien si la personne n'existe pas ou si c'est moi
-  const resultat = await pool.query(
-    `INSERT INTO amis (user_id, ami_id)
-     SELECT $1::int, id FROM users WHERE id = $2 AND id <> $1::int
-     ON CONFLICT DO NOTHING`,
-    [req.userId, req.params.id]
-  )
-
-  if (resultat.rowCount === 0) {
-    return res.status(400).json({ message: 'Ajout impossible ou déjà ami' })
-  }
-
-  res.status(201).json({ message: 'Ami ajouté' })
-})
-
+// ma liste d'amis
 router.get('/', async (req, res) => {
-  const resultat = await pool.query(
-    `SELECT u.id, u.nom_complet, u.username
-     FROM amis a JOIN users u ON u.id = a.ami_id
-     WHERE a.user_id = $1
-     ORDER BY u.username`,
-    [req.userId]
-  )
-  res.json(resultat.rows)
-})
+  try {
+    const r = await pool.query(
+      `SELECT u.id, u.nom_complet, u.username
+       FROM amis a JOIN users u ON u.id = a.ami_id
+       WHERE a.user_id = $1
+       ORDER BY u.nom_complet`,
+      [req.userId]
+    );
+    res.json(r.rows);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ message: 'Erreur serveur' });
+  }
+});
 
-export default router
+// ajouter un ami
+router.post('/:id', async (req, res) => {
+  try {
+    if (Number(req.params.id) === req.userId) {
+      return res.status(400).json({ message: 'Tu ne peux pas t\'ajouter toi-même' });
+    }
+    await pool.query(
+      'INSERT INTO amis (user_id, ami_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [req.userId, req.params.id]
+    );
+    res.status(201).json({ message: 'Ami ajouté' });
+  } catch (e) {
+    // 23503 = l'utilisateur demandé n'existe pas
+    if (e.code === '23503') return res.status(404).json({ message: 'Utilisateur introuvable' });
+    console.error(e);
+    res.status(500).json({ message: 'Erreur serveur' });
+  }
+});
+
+// retirer un ami
+router.delete('/:id', async (req, res) => {
+  try {
+    const r = await pool.query(
+      'DELETE FROM amis WHERE user_id = $1 AND ami_id = $2',
+      [req.userId, req.params.id]
+    );
+    if (r.rowCount === 0) return res.status(404).json({ message: 'Ami introuvable' });
+    res.json({ message: 'Ami retiré' });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ message: 'Erreur serveur' });
+  }
+});
+
+export default router;

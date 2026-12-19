@@ -33,7 +33,7 @@ router.get('/miens', async (req, res) => {
   res.json(resultat.rows)
 })
 
-export default router
+
 
 // "AND auteur_id" empêche de toucher aux articles des autres
 router.put('/:id', async (req, res) => {
@@ -74,7 +74,7 @@ router.delete('/:id', async (req, res) => {
 // mes articles + les articles publics de mes amis
 router.get('/tableau-de-bord', async (req, res) => {
   const resultat = await pool.query(
-    `SELECT a.*, u.nom_complet AS auteur
+    `SELECT a.*, (SELECT COUNT(*)::int FROM commentaires c WHERE c.article_id = a.id) AS nb_commentaires, u.nom_complet AS auteur
      FROM articles a JOIN users u ON u.id = a.auteur_id
      WHERE a.auteur_id = $1
         OR (a.prive = false AND a.auteur_id IN
@@ -84,3 +84,25 @@ router.get('/tableau-de-bord', async (req, res) => {
   )
   res.json(resultat.rows)
 })
+
+// un seul article : le mien, ou le public d'un ami
+router.get('/:id', async (req, res) => {
+  try {
+    const r = await pool.query(
+      `SELECT a.*, (SELECT COUNT(*)::int FROM commentaires c WHERE c.article_id = a.id) AS nb_commentaires, u.nom_complet AS auteur
+       FROM articles a JOIN users u ON u.id = a.auteur_id
+       WHERE a.id = $1
+         AND (a.auteur_id = $2
+              OR (a.prive = false AND a.auteur_id IN (SELECT ami_id FROM amis WHERE user_id = $2)))`,
+      [req.params.id, req.userId]
+    );
+    if (r.rowCount === 0) return res.status(404).json({ message: 'Article introuvable' });
+    res.json(r.rows[0]);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ message: 'Erreur serveur' });
+  }
+});
+
+export default router
+
